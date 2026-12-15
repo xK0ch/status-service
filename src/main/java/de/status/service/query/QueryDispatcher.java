@@ -6,10 +6,6 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.util.List;
 
-/**
- * Routes a server to the first querier that supports its game type and turns any
- * unexpected failure into an offline result.
- */
 @Component
 public class QueryDispatcher {
 
@@ -21,15 +17,17 @@ public class QueryDispatcher {
 
     public QueryResult query(ServerConfig server, Duration timeout) {
         return queriers.stream()
-                .filter(querier -> querier.supports(server.getGame()))
+                .filter(querier -> querier.supports(server.game()))
                 .findFirst()
-                .map(querier -> safeQuery(querier, server, timeout))
-                .orElseGet(() -> QueryResult.offline("No querier for game type " + server.getGame()));
+                .map(querier -> timedQuery(querier, server, timeout))
+                .orElseGet(() -> QueryResult.offline("No querier for game type " + server.game()));
     }
 
-    private QueryResult safeQuery(ServerQuerier querier, ServerConfig server, Duration timeout) {
+    private QueryResult timedQuery(ServerQuerier querier, ServerConfig server, Duration timeout) {
+        long start = System.nanoTime();
         try {
-            return querier.query(server, timeout);
+            QueryResult result = querier.query(server, timeout);
+            return result.online() ? result.withLatency((System.nanoTime() - start) / 1_000_000) : result;
         } catch (Exception e) {
             String message = e.getMessage();
             return QueryResult.offline(message == null ? e.getClass().getSimpleName() : message);

@@ -14,29 +14,30 @@ class QueryDispatcherTest {
     private final Duration timeout = Duration.ofSeconds(1);
 
     @Test
-    void routesToTheQuerierThatSupportsTheGameType() {
+    void routesToTheQuerierThatSupportsTheGameTypeAndMeasuresLatency() {
         QueryDispatcher dispatcher = new QueryDispatcher(List.of(
-                fixed(GameType.MINECRAFT, QueryResult.online(3, 10, "1.21", null, "hi", 12)),
+                fixed(GameType.MINECRAFT, QueryResult.online(3, 10, "1.21", null, "hi")),
                 fixed(GameType.STEAM_A2S, QueryResult.offline("nope"))));
 
         QueryResult result = dispatcher.query(server(GameType.MINECRAFT), timeout);
 
         assertThat(result.online()).isTrue();
         assertThat(result.players()).isEqualTo(3);
+        assertThat(result.latencyMs()).isNotNull();
     }
 
     @Test
     void returnsOfflineWhenNoQuerierSupportsTheGameType() {
         QueryDispatcher dispatcher = new QueryDispatcher(List.of());
 
-        QueryResult result = dispatcher.query(server(GameType.TCP), timeout);
+        QueryResult result = dispatcher.query(server(GameType.MINECRAFT), timeout);
 
         assertThat(result.online()).isFalse();
         assertThat(result.error()).contains("No querier");
     }
 
     @Test
-    void turnsAnUnexpectedExceptionIntoAnOfflineResult() {
+    void turnsAnExceptionIntoAnOfflineResult() {
         QueryDispatcher dispatcher = new QueryDispatcher(List.of(new ServerQuerier() {
             @Override
             public boolean supports(GameType game) {
@@ -49,10 +50,11 @@ class QueryDispatcherTest {
             }
         }));
 
-        QueryResult result = dispatcher.query(server(GameType.TCP), timeout);
+        QueryResult result = dispatcher.query(server(GameType.MINECRAFT), timeout);
 
         assertThat(result.online()).isFalse();
         assertThat(result.error()).isEqualTo("boom");
+        assertThat(result.latencyMs()).isNull();
     }
 
     private ServerQuerier fixed(GameType type, QueryResult result) {
@@ -70,12 +72,6 @@ class QueryDispatcherTest {
     }
 
     private ServerConfig server(GameType type) {
-        ServerConfig config = new ServerConfig();
-        config.setId("test");
-        config.setName("Test");
-        config.setGame(type);
-        config.setHost("localhost");
-        config.setPort(1234);
-        return config;
+        return new ServerConfig("test", "Test", type, "localhost", 1234, null, true, null, 1);
     }
 }

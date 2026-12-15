@@ -16,15 +16,13 @@ class TeamSpeakWebQueryQuerierTest {
     @Test
     void supportsOnlyTheWebQueryGameType() {
         assertThat(querier.supports(GameType.TEAMSPEAK_WEBQUERY)).isTrue();
-        assertThat(querier.supports(GameType.TEAMSPEAK)).isFalse();
+        assertThat(querier.supports(GameType.MINECRAFT)).isFalse();
     }
 
     @Test
-    void returnsOfflineWhenNoApiKeyConfigured() {
-        ServerConfig server = new ServerConfig();
-        server.setGame(GameType.TEAMSPEAK_WEBQUERY);
-        server.setHost("teamspeak-server");
-        server.setPort(10080);
+    void returnsOfflineWhenNoApiKeyConfigured() throws Exception {
+        ServerConfig server = new ServerConfig(
+                "teamspeak", "TeamSpeak", GameType.TEAMSPEAK_WEBQUERY, "teamspeak-server", 10080, null, true, null, 1);
 
         QueryResult result = querier.query(server, Duration.ofSeconds(1));
 

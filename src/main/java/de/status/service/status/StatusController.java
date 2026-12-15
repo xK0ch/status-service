@@ -1,5 +1,6 @@
 package de.status.service.status;
 
+import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,13 +19,13 @@ public class StatusController {
         this.statusService = statusService;
     }
 
-    /** Current status of all servers (served from the cached snapshot). */
+    @Operation(summary = "Current status of all servers, served from the cached snapshot")
     @GetMapping("/status")
     public List<ServerStatus> status() {
         return statusService.current();
     }
 
-    /** Live stream: pushes the full snapshot on connect and after every poll. */
+    @Operation(summary = "Live stream: pushes the full snapshot on connect and after every poll")
     @GetMapping(value = "/status/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream() {
         return statusService.subscribe();

@@ -12,12 +12,12 @@ import java.util.List;
 @Configuration
 public class OpenApiConfig {
 
+    private static final Server SERVER_RELATIVE_TO_PAGE_ORIGIN = new Server().url("/");
+
     @Bean
     public OpenAPI openAPI() {
         return new OpenAPI()
-                // Relative server URL so Swagger UI's "Try it out" targets the
-                // page origin, not the http:// URL springdoc infers behind the proxy.
-                .servers(List.of(new Server().url("/")))
+                .servers(List.of(SERVER_RELATIVE_TO_PAGE_ORIGIN))
                 .info(new Info()
                         .title("Server Status API")
                         .description("Live status of the self-hosted game servers")

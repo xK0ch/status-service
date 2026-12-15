@@ -7,6 +7,7 @@ import de.status.service.query.QueryResult;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -18,21 +19,16 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * Holds the most recent snapshot of every server's status, refreshes it on a
- * fixed schedule (driven by {@code SchedulingConfig}) and fans updates out to
- * any connected SSE clients.
- */
 @Service
 public class StatusService {
 
     private static final Logger log = LoggerFactory.getLogger(StatusService.class);
+    private static final long NO_TIMEOUT = 0L;
 
     private final StatusProperties properties;
     private final QueryDispatcher dispatcher;
 
-    // One virtual thread per query: cheap, and the work is blocking socket I/O.
-    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    private final ExecutorService virtualThreadPerQuery = Executors.newVirtualThreadPerTaskExecutor();
     private final List<SseEmitter> emitters = new CopyOnWriteArrayList<>();
 
     private volatile List<ServerStatus> snapshot = List.of();
@@ -42,29 +38,27 @@ public class StatusService {
         this.dispatcher = dispatcher;
     }
 
-    /** Queries every configured server in parallel and publishes the new snapshot. */
+    @Scheduled(fixedDelayString = "${status.refresh-interval}")
     public void refresh() {
-        List<CompletableFuture<ServerStatus>> futures = properties.getServers().stream()
-                .map(server -> CompletableFuture.supplyAsync(() -> queryOne(server), executor))
+        List<CompletableFuture<ServerStatus>> futures = properties.servers().stream()
+                .map(server -> CompletableFuture.supplyAsync(() -> queryOne(server), virtualThreadPerQuery))
                 .toList();
 
-        List<ServerStatus> results = futures.stream()
-                .map(CompletableFuture::join)
-                .toList();
-
-        this.snapshot = results;
-        broadcast(results);
+        snapshot = futures.stream().map(CompletableFuture::join).toList();
+        for (SseEmitter emitter : emitters) {
+            trySend(emitter, snapshot);
+        }
     }
 
     private ServerStatus queryOne(ServerConfig server) {
-        QueryResult result = dispatcher.query(server, properties.getTimeout());
-        Integer maxPlayers = result.maxPlayers() != null ? result.maxPlayers() : server.getMaxPlayers();
+        QueryResult result = dispatcher.query(server, properties.queryTimeout());
+        Integer maxPlayers = result.maxPlayers() != null ? result.maxPlayers() : server.fallbackMaxPlayers();
         return new ServerStatus(
-                server.getId(),
-                server.getName(),
-                server.getGame(),
+                server.id(),
+                server.name(),
+                server.game(),
                 result.online(),
-                server.isExpectedOnline(),
+                server.expectedOnline(),
                 result.players(),
                 maxPlayers,
                 result.version(),
@@ -79,21 +73,16 @@ public class StatusService {
         return snapshot;
     }
 
-    /** Registers a new SSE client and immediately sends it the current snapshot. */
     public SseEmitter subscribe() {
-        SseEmitter emitter = new SseEmitter(0L); // never time out on our side
+        SseEmitter emitter = new SseEmitter(NO_TIMEOUT);
         emitters.add(emitter);
         emitter.onCompletion(() -> emitters.remove(emitter));
         emitter.onTimeout(() -> emitters.remove(emitter));
         emitter.onError(error -> emitters.remove(emitter));
-        trySend(emitter, snapshot);
-        return emitter;
-    }
-
-    private void broadcast(List<ServerStatus> results) {
-        for (SseEmitter emitter : emitters) {
-            trySend(emitter, results);
+        if (!snapshot.isEmpty()) {
+            trySend(emitter, snapshot);
         }
+        return emitter;
     }
 
     private void trySend(SseEmitter emitter, List<ServerStatus> results) {
@@ -106,7 +95,7 @@ public class StatusService {
 
     @PreDestroy
     void shutdown() {
-        executor.shutdownNow();
+        virtualThreadPerQuery.shutdownNow();
         log.info("Status query executor shut down");
     }
 }
